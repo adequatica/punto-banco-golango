@@ -18,20 +18,21 @@ type keyMap struct {
 	Up    key.Binding
 	Down  key.Binding
 	Enter key.Binding
-
-	Stats key.Binding
-	Reset key.Binding
 	Quit  key.Binding
+
+	BeadPlate key.Binding
+	Stats     key.Binding
+	Reset     key.Binding
 }
 
 func (k keyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Up, k.Down, k.Enter, k.Stats, k.Reset, k.Quit}
+	return []key.Binding{k.Up, k.Down, k.Enter, k.Quit, k.BeadPlate, k.Stats, k.Reset}
 }
 
 func (k keyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.Up, k.Down, k.Enter},    // first column
-		{k.Stats, k.Reset, k.Quit}, // second column
+		{k.Up, k.Down, k.Enter, k.Quit}, // first column
+		{k.BeadPlate, k.Stats, k.Reset}, // second column
 	}
 }
 
@@ -48,17 +49,21 @@ var defaultKeys = keyMap{
 		key.WithKeys("enter", " "),
 		key.WithHelp("ENTER/SPACE", "— select"),
 	),
+	Quit: key.NewBinding(
+		key.WithKeys("q", "Q", "й", "Й", "ctrl+c", "esc"),
+		key.WithHelp("Q/CTRL+C", "— quit"),
+	),
+	BeadPlate: key.NewBinding(
+		key.WithKeys("b", "B", "и", "И"),
+		key.WithHelp("B", "— toggle Bead Plate scoreboard"),
+	),
 	Stats: key.NewBinding(
 		key.WithKeys("s", "S", "ы", "Ы"),
-		key.WithHelp("S", "— show/hide statistics"),
+		key.WithHelp("S", "— toggle statistics"),
 	),
 	Reset: key.NewBinding(
 		key.WithKeys("r", "R", "к", "К"),
 		key.WithHelp("R", "— reset the game"),
-	),
-	Quit: key.NewBinding(
-		key.WithKeys("q", "Q", "й", "Й", "ctrl+c", "esc"),
-		key.WithHelp("Q/CTRL+C", "— quit"),
 	),
 }
 
@@ -77,6 +82,8 @@ type model struct {
 	stateGame         puntobanco.GameResultState
 	statistics        statistics.SessionStatistics
 	showStatistics    bool
+	beadPlate         rendering.BeadPlate
+	showBeadPlate     bool
 	cursor            int
 	bettingOptions    []string
 	afterRoundOptions []string
@@ -96,6 +103,8 @@ func initialModel() model {
 		stateGame:         puntobanco.GetNewGameResultState(),
 		statistics:        statistics.NewSessionStatistics(),
 		showStatistics:    false,
+		beadPlate:         rendering.NewBeadPlate(),
+		showBeadPlate:     false,
 		cursor:            0,
 		bettingOptions:    puntobanco.GetBettingOptions(),
 		afterRoundOptions: defaultAfterRoundOptions,
@@ -116,7 +125,7 @@ func tick() tea.Cmd {
 	}
 }
 
-var spinnerTimeout = 500 * time.Millisecond // 500ms total duration
+var spinnerTimeout = 300 * time.Millisecond // 300ms total duration
 
 func (m model) Init() tea.Cmd {
 	return nil
@@ -186,11 +195,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.selectedOption = ""
 				case "Reset the game":
 					// Switch to betting state with a new game session
-					m.stateUI = stateIsBetting
-					m.stateGame = puntobanco.GetNewGameResultState()
-					m.statistics.ResetStatistics()
-					m.cursor = 0
-					m.selectedOption = ""
+					m.resetGame()
 					m.spinnerStartTime = time.Time{} // Reset spinner timeout
 				case "Quit":
 					return m, tea.Quit
@@ -199,14 +204,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keys.Reset):
 			// Switch to betting state with a new game session
-			m.stateUI = stateIsBetting
-			m.stateGame = puntobanco.GetNewGameResultState()
-			m.statistics.ResetStatistics()
-			m.cursor = 0
-			m.selectedOption = ""
+			m.resetGame()
 
 		case key.Matches(msg, m.keys.Stats):
 			m.showStatistics = !m.showStatistics
+
+		case key.Matches(msg, m.keys.BeadPlate):
+			m.showBeadPlate = !m.showBeadPlate
 		}
 
 	// Spinner tick
@@ -223,17 +227,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Check if timeout have passed
 			if time.Since(m.spinnerStartTime) >= spinnerTimeout {
 				// Animation complete, play the game and switch to after round state
+				isNewShoe := len(m.stateGame.GetShoe()) < 8
 				gameResult, err := puntobanco.PlayPuntoBanco(m.stateGame.GetShoe())
 				if err != nil {
 					fmt.Printf("Alas, game error has happened: %v\n", err)
 					// Reset game's session
 					m.stateGame = puntobanco.GetNewGameResultState()
 					m.statistics.ResetStatistics()
+					m.beadPlate.Reset()
 				} else {
+					if isNewShoe {
+						m.beadPlate.Reset()
+					}
 					m.stateGame = gameResult
 
 					if gameResult.GetResult() != nil {
-						m.statistics.UpdateStatistics(*gameResult.GetResult(), puntobanco.BetType(m.selectedOption))
+						m.recordRound(*gameResult.GetResult())
 					}
 				}
 
@@ -270,6 +279,9 @@ func (m model) View() string {
 		if m.showStatistics {
 			s += fmt.Sprintf("\n%s", rendering.RenderStatisticsTable(&m.statistics))
 		}
+		if m.showBeadPlate {
+			s += fmt.Sprintf("\n%s", rendering.RenderBeadPlate(&m.beadPlate))
+		}
 
 	case stateIsProgress:
 		// Show spinner
@@ -295,12 +307,29 @@ func (m model) View() string {
 		if m.showStatistics {
 			s += fmt.Sprintf("\n%s", rendering.RenderStatisticsTable(&m.statistics))
 		}
+		if m.showBeadPlate {
+			s += fmt.Sprintf("\n%s", rendering.RenderBeadPlate(&m.beadPlate))
+		}
 	}
 
 	// Footer with help
 	s += fmt.Sprintf("\n\n%s", m.help.FullHelpView(m.keys.FullHelp()))
 
 	return s
+}
+
+func (m *model) resetGame() {
+	m.stateUI = stateIsBetting
+	m.stateGame = puntobanco.GetNewGameResultState()
+	m.statistics.ResetStatistics()
+	m.beadPlate.Reset()
+	m.cursor = 0
+	m.selectedOption = ""
+}
+
+func (m *model) recordRound(result puntobanco.BetType) {
+	m.statistics.UpdateStatistics(result, puntobanco.BetType(m.selectedOption))
+	m.beadPlate.RecordOutcome(result)
 }
 
 func main() {
