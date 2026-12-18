@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	puntobanco "github.com/adequatica/punto-banco-golango/internal/punto_banco"
+	"github.com/adequatica/punto-banco-golango/internal/rendering"
 	"github.com/adequatica/punto-banco-golango/internal/statistics"
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -19,6 +20,8 @@ func TestInitialModel(t *testing.T) {
 		stateGame:         puntobanco.GetNewGameResultState(),
 		statistics:        statistics.NewSessionStatistics(),
 		showStatistics:    false,
+		beadPlate:         rendering.NewBeadPlate(),
+		showBeadPlate:     false,
 		cursor:            0,
 		bettingOptions:    puntobanco.GetBettingOptions(),
 		afterRoundOptions: defaultAfterRoundOptions,

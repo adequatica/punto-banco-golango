@@ -12,15 +12,25 @@ Execute the binary or run the application directly with:
 go run cmd/main.go
 ```
 
-<img width="530" src="./screenshot-game.png" />
-
 ### Features
 
 - 6 decks in the shoe
 - Casino-style shuffling with shoe cutting and card burning
 - Infinity game (shoe updates automatically when it ends)
+- Bead Plate scoreboard for the current shoe (scoreboard resets on new shoe)
 - Game session statistics
 - Terminal-based UI
+
+<img width="530" src="./screenshot-game.png" />
+
+<img width="530" src="./screenshot-game-scoreboard.png" />
+
+### Keyboard shortcuts
+
+- `B` — toggle the Bead Plate scoreboard
+- `S` — toggle game-session statistics
+- `R` — reset the game
+- `Q` or `Ctrl+C` — quit
 
 ## Game Rules
 
